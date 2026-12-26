@@ -1,0 +1,11 @@
+# Compiled binaries
+agy-hud
+agy-hud.exe
+*.exe
+*.exe.new
+
+# Local backups and temp files
+legacy/
+*.bak
+*.tmp
+.DS_Store
