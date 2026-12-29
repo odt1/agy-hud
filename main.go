@@ -23,7 +23,7 @@ func main() {
 		mode = strings.ToLower(strings.TrimSpace(os.Args[1]))
 	}
 	if mode == "--version" || mode == "-v" || mode == "version" {
-		fmt.Println("agy-hud 1.0.0")
+		fmt.Println("agy-hud 1.0.1")
 		return
 	}
 
