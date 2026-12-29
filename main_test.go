@@ -238,8 +238,9 @@ func TestStatuslineWidthAndDejaPreservationAt160(t *testing.T) {
 func TestGeminiCacheHitAndLastHitTime(t *testing.T) {
 	tmp := t.TempDir()
 	stDir := filepath.Join(tmp, "cache")
-	hitAt := time.Now().Add(-20 * time.Minute).Truncate(time.Second)
-	wantTime := hitAt.Local().Format("15:04")
+	now := time.Now().Truncate(time.Second)
+	hitAt := now.Add(-20 * time.Minute)
+	wantTime := pastTime(hitAt.Unix(), now.Unix())
 
 	tp := filepath.Join(tmp, "brain", "sess-gem", ".system_generated", "logs", "transcript.jsonl")
 	if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
