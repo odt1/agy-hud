@@ -8,7 +8,7 @@ Fast, zero-dependency Go binary providing a two-line Powerlevel10k Rainbow statu
 
 Antigravity CLI runs `statusLine` and `title` commands on state updates with a ~300 ms debounce and a 5-second hard kill timeout (printing an inline `Statusline Error` card on timeout and disabling after 30 consecutive failures). Shell scripts spawning `bash`, `jq`, `stat`, `tail`, `git`, and `awk` per refresh easily stall past 5 seconds on Windows or on large multi-subagent transcripts and can leak orphaned child processes.
 
-`agy-hud` compiles to a single ~3 MB native executable with zero external Go dependencies, runs I/O-bound subsystems concurrently under strict per-child timeouts and OS process-tree containment (Windows Job Objects with `CREATE_NO_WINDOW` and `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, Unix process groups on macOS/Linux), and enforces a 2.5 s global hard ceiling plus a 750 ms stdin guard so it cannot stall or trigger `agy` timeout errors.
+`agy-hud` compiles to a single ~3 MB native executable with zero external Go dependencies, runs I/O-bound subsystems concurrently under strict per-child timeouts and OS process-tree containment (Windows Job Objects with `CREATE_NO_WINDOW` and `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, Unix process groups on macOS/Linux), and enforces a 1.5 s global hard ceiling plus a 750 ms stdin guard so it cannot stall or trigger `agy` timeout errors.
 
 ## Features
 
@@ -18,7 +18,7 @@ Antigravity CLI runs `statusLine` and `title` commands on state updates with a ~
 - **Line 2**:
   - **Context window bar**: reconciles `agy 1.5.30+` compaction-ceiling `used_percentage` against raw `context_window_size` (e.g. `77% 393k/512k` instead of `77% 393k/1M`) and surfaces red `>100%` overflow values while clamping bar blocks.
   - **Cumulative session tokens (`Σ X · Y out`)**: incrementally scans main `transcript.jsonl` plus all descendant subagents at arbitrary depth via BFS over `.system_generated/subagents/*.json` (counting fresh input, cache creation, and output tokens while excluding cache reads). Cached per session under `${TMP}/agy-statusline/<sid>.tok3` keyed on `size:id` so mtime-only churn and 0-byte subagents never trigger rescans.
-  - **Model-matched 5h and 7d quota meters**: displays absolute local reset times (`14:17`, `Sun 03:23`) that stay accurate while a tab sits idle.
+  - **Model-matched 5h and 7d quota meters**: reads `agy 1.6.5+` `model.quota_bucket` directly to pin the active governing quota bucket (falling back to model-family matching on older releases) and displays absolute local reset times (`14:17`, `Sun 03:23`) that stay accurate while a tab sits idle.
   - **Prompt cache readout**: shows `hit%` plus last cache-hit clock time (`99% hit @12:49`) for Gemini implicit caching, an exact 5-minute TTL countdown (`→HH:MM` / `cold`) for Claude models, instant `cold` on model switches, and automatic support for native `.prompt_cache` telemetry if exposed.
   - **Optional `deja` memory pill + CLI version**: per-session 15 s cache with 600 ms timeout and 30 s cross-tab backoff preserving the last good summary if `deja`'s index is busy. Line 2 shrinks wide meter bars before dropping `deja` or version pills on narrower terminals.
 
@@ -27,7 +27,7 @@ Antigravity CLI runs `statusLine` and `title` commands on state updates with a ~
 - Plain-text single-line format: `<icon> <workspace> [(<branch>)] [· <subfolder>] [· <N sub[, M bg]>] [· <title>] [· confirm]`.
 - Tracks unseen turn completion: active turns transitioning to `idle` flip to `🔔` until a user-driven refresh (e.g. `Shift+Tab`, resize, or model switch) clears it to `✅`.
 - Zero-fork `.git/HEAD` branch lookup (including linked worktrees) and bounded `jj` branch detection (`🥋`).
-- Depth-2+ `/boost` and `/swarm` subagent detection via bounded read-only `sqlite3` recursive CTE against `conversation_summaries.db` when the parent reports `idle` with 0 direct running subagents.
+- Depth-2+ `/boost` and `/swarm` subagent detection via a short-TTL cached (`<sid>.sub.json`) read-only `sqlite3` recursive CTE against `conversation_summaries.db` when the parent reports `idle` with 0 direct running subagents, refreshing immediately when new subagent manifests appear or on `active -> idle` transitions.
 
 ## Requirements
 
