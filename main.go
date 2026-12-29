@@ -12,7 +12,7 @@ import (
 const (
 	// Hard ceiling well below agy's 5-second command timeout so agy-hud can never
 	// trigger an inline Statusline Error banner in the session.
-	globalHardTimeout = 2500 * time.Millisecond
+	globalHardTimeout = 1500 * time.Millisecond
 	stdinReadTimeout  = 750 * time.Millisecond
 	maxStdinBytes     = 4 * 1024 * 1024
 )

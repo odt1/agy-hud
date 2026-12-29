@@ -545,7 +545,7 @@ func renderStatusline(p *Payload, raw []byte, stDir string) string {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			dbSubRun = queryActiveDescendantSubagents(p.SessionID, home)
+			dbSubRun = queryActiveDescendantSubagents(p.SessionID, home, stDir, now, false)
 		}()
 	}
 

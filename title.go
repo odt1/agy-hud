@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 func normPath(p string) string {
@@ -95,6 +96,7 @@ func unescapePbtxt(s string) string {
 
 func renderTitle(p *Payload, stDir string) string {
 	home := userHome()
+	now := time.Now().Unix()
 	cidClean := sanitizeID(p.SessionID)
 	wtClean := sanitizeID(os.Getenv("WT_SESSION"))
 
@@ -105,38 +107,8 @@ func renderTitle(p *Payload, stDir string) string {
 		wd = proj
 	}
 
-	// Run optional SQLite depth-2+ fallback and VCS detection concurrently.
-	var (
-		wg         sync.WaitGroup
-		dbSubRun   int
-		branch     string
-		branchVCS  string
-	)
-
-	if p.SubRunning == 0 && (p.AgentState == "" || p.AgentState == "idle") && cidClean != "" {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			dbSubRun = queryActiveDescendantSubagents(cidClean, home)
-		}()
-	}
-
-	if wd != "" {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			branch, branchVCS = detectVCSForTitle(wd)
-		}()
-	}
-
-	wg.Wait()
-
-	subRun := p.SubRunning
-	if subRun == 0 && dbSubRun > 0 {
-		subRun = dbSubRun
-	}
-
-	// 1. State icon (preserving 🔔 unseen-completion -> ✅ clear on user-driven refresh)
+	// Read prior title state before optional SQLite lookup so active->idle transitions
+	// force a fresh descendant check (preventing premature 🔔 while depth-2 workers run).
 	twStr := ""
 	if p.TermWidth > 0 {
 		twStr = strconv.Itoa(p.TermWidth)
@@ -162,6 +134,40 @@ func renderTitle(p *Payload, stDir string) string {
 			}
 		}
 	}
+
+	// Run optional SQLite depth-2+ fallback and VCS detection concurrently.
+	var (
+		wg        sync.WaitGroup
+		dbSubRun  int
+		branch    string
+		branchVCS string
+	)
+
+	if p.SubRunning == 0 && (p.AgentState == "" || p.AgentState == "idle") && cidClean != "" {
+		forceFresh := prevPhase == "active"
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			dbSubRun = queryActiveDescendantSubagents(cidClean, home, stDir, now, forceFresh)
+		}()
+	}
+
+	if wd != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			branch, branchVCS = detectVCSForTitle(wd)
+		}()
+	}
+
+	wg.Wait()
+
+	subRun := p.SubRunning
+	if subRun == 0 && dbSubRun > 0 {
+		subRun = dbSubRun
+	}
+
+	// 1. State icon (preserving 🔔 unseen-completion -> ✅ clear on user-driven refresh)
 
 	var icon, phase string
 	unseen := "0"
