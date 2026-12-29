@@ -453,3 +453,64 @@ func TestStatuslineAnnotationFallbackAndNarrowFrame(t *testing.T) {
 		t.Errorf("narrow frameLine with empty right side had trailing space: %q", line)
 	}
 }
+
+func TestQuotaBucket165(t *testing.T) {
+	// Orchestrator with a Claude planner reports model.quota_bucket = "3p-weekly":
+	// must select 3p-5h and 3p-weekly instead of defaulting to gemini buckets.
+	raw := []byte(`{
+		"model": {"id": "gemini-pro-orchestrator", "display_name": "Orchestrator", "quota_bucket": "3p-weekly"},
+		"quota": {
+			"gemini-5h": {"remaining_fraction": 0.90},
+			"gemini-weekly": {"remaining_fraction": 0.80},
+			"3p-5h": {"remaining_fraction": 0.40},
+			"3p-weekly": {"remaining_fraction": 0.25}
+		}
+	}`)
+	p, err := parsePayload(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Quota5h.HasUsed || int(p.Quota5h.UsedPct+0.5) != 60 {
+		t.Errorf("expected 3p-5h used=60%%, got %+v", p.Quota5h)
+	}
+	if !p.Quota7d.HasUsed || int(p.Quota7d.UsedPct+0.5) != 75 {
+		t.Errorf("expected 3p-weekly used=75%%, got %+v", p.Quota7d)
+	}
+}
+
+func TestSubagentCacheHitAndInvalidation(t *testing.T) {
+	tmp := t.TempDir()
+	stDir := filepath.Join(tmp, "cache")
+	saDir := filepath.Join(tmp, ".gemini", "antigravity-cli", "brain", "sess-sub", ".system_generated", "subagents")
+	if err := os.MkdirAll(saDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(saDir, "a.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().Unix()
+	writeCacheAtomic(filepath.Join(stDir, "sess-sub.sub.json"), &subagentCache{
+		TS:      now,
+		SaCount: 1,
+		Count:   2,
+	})
+
+	// Warm hit within TTL (no DB exists, so returning 2 proves cache was hit without spawning sqlite3)
+	if got := queryActiveDescendantSubagents("sess-sub", tmp, stDir, now+1, false); got != 2 {
+		t.Fatalf("expected cached count 2, got %d", got)
+	}
+
+	// forceFresh bypasses cache (and since no DB exists in temp home, returns 0)
+	if got := queryActiveDescendantSubagents("sess-sub", tmp, stDir, now+1, true); got != 0 {
+		t.Fatalf("expected forceFresh to bypass cache and return 0, got %d", got)
+	}
+
+	// Adding a new subagent manifest invalidates cache immediately even within TTL
+	if err := os.WriteFile(filepath.Join(saDir, "b.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryActiveDescendantSubagents("sess-sub", tmp, stDir, now+1, false); got != 0 {
+		t.Fatalf("expected new manifest to invalidate cache and return 0, got %d", got)
+	}
+}
