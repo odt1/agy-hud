@@ -22,6 +22,7 @@ type QuotaWindow struct {
 type Payload struct {
 	ModelRaw    string
 	ModelID     string
+	QuotaBucket string
 	Effort      string
 	FastMode    bool
 	Cwd         string
@@ -216,6 +217,7 @@ var (
 	re3P7d        = regexp.MustCompile(`(?i)(3p|claude|gpt).*(week|7d)`)
 	reGemini5h    = regexp.MustCompile(`(?i)gemini.*5h`)
 	reGemini7d    = regexp.MustCompile(`(?i)gemini.*(week|7d)`)
+	reBucketTrim  = regexp.MustCompile(`(?i)[_-]?(5h|five[_-]?hour|weekly|7d)$`)
 )
 
 func parseQuotaWindow(m map[string]any) QuotaWindow {
@@ -246,7 +248,7 @@ func parseQuotaWindow(m map[string]any) QuotaWindow {
 	return qw
 }
 
-func pickQuota(q map[string]any, modelHint string) (map[string]any, map[string]any) {
+func pickQuota(q map[string]any, modelHint, quotaBucket string) (map[string]any, map[string]any) {
 	if q == nil {
 		return nil, nil
 	}
@@ -274,6 +276,25 @@ func pickQuota(q map[string]any, modelHint string) (map[string]any, map[string]a
 		pat5, pat7 = reGemini5h, reGemini7d
 	}
 
+	// agy 1.6.5+ supplies model.quota_bucket pointing directly to the tightest active
+	// governing bucket (resolving Orchestrator planner families automatically). Pin that
+	// bucket and prepend sibling keys from the same bucket family.
+	var pinned5, pinned7 map[string]any
+	if quotaBucket != "" {
+		if bm := asMap(q[quotaBucket]); bm != nil {
+			if reAny5h.MatchString(quotaBucket) {
+				pinned5 = bm
+			} else if reAny7d.MatchString(quotaBucket) {
+				pinned7 = bm
+			}
+			fam := strings.TrimRight(reBucketTrim.ReplaceAllString(quotaBucket, ""), "-_")
+			if fam != "" {
+				prefs5 = append([]string{fam + "-5h", fam + "-five-hour"}, prefs5...)
+				prefs7 = append([]string{fam + "-weekly", fam + "-7d"}, prefs7...)
+			}
+		}
+	}
+
 	findKey := func(prefs []string, pat, anyPat *regexp.Regexp) map[string]any {
 		for _, k := range prefs {
 			if m := asMap(q[k]); m != nil {
@@ -296,7 +317,16 @@ func pickQuota(q map[string]any, modelHint string) (map[string]any, map[string]a
 		}
 		return nil
 	}
-	return findKey(prefs5, pat5, reAny5h), findKey(prefs7, pat7, reAny7d)
+
+	q5 := pinned5
+	if q5 == nil {
+		q5 = findKey(prefs5, pat5, reAny5h)
+	}
+	q7 := pinned7
+	if q7 == nil {
+		q7 = findKey(prefs7, pat7, reAny7d)
+	}
+	return q5, q7
 }
 
 func parsePayload(raw []byte) (*Payload, error) {
@@ -319,6 +349,7 @@ func parsePayload(raw []byte) (*Payload, error) {
 	effortObj := asMap(root["effort"])
 	p.ModelRaw = firstNonEmpty(asString(model["display_name"]), asString(model["id"]))
 	p.ModelID = firstNonEmpty(asString(model["id"]), asString(model["display_name"]))
+	p.QuotaBucket = asString(model["quota_bucket"])
 	p.Effort = firstNonEmpty(asString(model["effort"]), asString(effortObj["level"]))
 	p.FastMode = asBool(root["fast_mode"])
 
@@ -345,7 +376,7 @@ func parsePayload(raw []byte) (*Payload, error) {
 		}
 	}
 
-	q5m, q7m := pickQuota(asMap(root["quota"]), p.ModelID+" "+p.ModelRaw)
+	q5m, q7m := pickQuota(asMap(root["quota"]), p.ModelID+" "+p.ModelRaw, p.QuotaBucket)
 	if rl := asMap(root["rate_limits"]); rl != nil {
 		if q5m == nil {
 			q5m = asMap(rl["five_hour"])
